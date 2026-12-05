@@ -69,7 +69,7 @@
     {
       "at": "2026-09-28T12:36:45-05:00",
       "kind": "image",
-      "title": "markdown-overview",
+      "title": "三种版面并排对比",
       "status": "completed",
       "public": "same",
       "open": {
@@ -80,7 +80,7 @@
     {
       "at": "2026-09-28T12:36:45-05:00",
       "kind": "image",
-      "title": "company",
+      "title": "公司版面预览",
       "status": "completed",
       "public": "same",
       "open": {
@@ -91,7 +91,7 @@
     {
       "at": "2026-08-11T16:04:54-07:00",
       "kind": "image",
-      "title": "original",
+      "title": "原版版面预览",
       "status": "completed",
       "public": "same",
       "open": {
@@ -102,7 +102,7 @@
     {
       "at": "2026-09-28T12:36:45-05:00",
       "kind": "image",
-      "title": "personal",
+      "title": "个人版面预览",
       "status": "completed",
       "public": "same",
       "open": {
@@ -113,7 +113,7 @@
     {
       "at": "2026-08-11T16:04:54-07:00",
       "kind": "image",
-      "title": "software-overview",
+      "title": "编辑器主题概念图",
       "status": "completed",
       "public": "same",
       "open": {
@@ -124,7 +124,7 @@
     {
       "at": "2026-08-11T16:04:54-07:00",
       "kind": "image",
-      "title": "verdant-mint",
+      "title": "薄荷编辑器主题",
       "status": "completed",
       "public": "same",
       "open": {
@@ -135,7 +135,7 @@
     {
       "at": "2026-08-11T16:04:54-07:00",
       "kind": "image",
-      "title": "typora-code-block-fixed",
+      "title": "代码块修好后的样子",
       "status": "completed",
       "public": "same",
       "open": {
@@ -146,7 +146,7 @@
     {
       "at": "2026-08-11T16:04:54-07:00",
       "kind": "image",
-      "title": "typora-live-mint",
+      "title": "Typora 里的实际效果",
       "status": "completed",
       "public": "same",
       "open": {

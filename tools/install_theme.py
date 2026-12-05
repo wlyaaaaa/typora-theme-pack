@@ -22,6 +22,18 @@ THEME_FILES = (
 )
 
 
+ARTIFACT_TITLES = {
+    "previews/markdown-overview.png": "三种版面并排对比",
+    "previews/markdown/company.png": "公司版面预览",
+    "previews/markdown/original.png": "原版版面预览",
+    "previews/markdown/personal.png": "个人版面预览",
+    "previews/software-overview.png": "编辑器主题概念图",
+    "previews/software/verdant-mint.png": "薄荷编辑器主题",
+    "previews/typora-code-block-fixed.png": "代码块修好后的样子",
+    "previews/typora-live-mint.png": "Typora 里的实际效果",
+}
+
+
 def default_theme_dir() -> Path:
     appdata = os.environ.get("APPDATA")
     if not appdata:
@@ -189,7 +201,7 @@ def live_snapshot(report, args):
             samples_changed=git("log", "-1", "--format=%cI", "--", "exports/*.pdf").strip()),
         size=dict(at=at, **source_size(tracked)),
         artifacts=[dict(at=git("log", "-1", "--format=%cI", "--", p.as_posix()).strip(), kind="pdf" if p.suffix == ".pdf" else "image",
-            title=p.stem, status="completed", public="same", open=dict(source="typora.artifact."+hashlib.sha256(p.as_posix().encode()).hexdigest()[:12],
+            title=ARTIFACT_TITLES.get(p.as_posix(), p.stem), status="completed", public="same", open=dict(source="typora.artifact."+hashlib.sha256(p.as_posix().encode()).hexdigest()[:12],
                 href="https://raw.githubusercontent.com/wlyaaaaa/typora-theme-pack/main/"+quote(p.as_posix()))) for p in products])
 
 
