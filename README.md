@@ -6,7 +6,7 @@
 - **坏了怎么提醒我：** 没有自动提醒，出问题直接跟 AI 说。
 - **让 AI 做什么：** 安装和检查主题、配置 PDF 转换器，按需要导出原版、个人版或公司版 PDF。
 
-导出 PDF 要另外配置转换器，只装主题不需要。许可见 [NOTICE](NOTICE.md)。
+导出 PDF 要另外配置转换器，并在运行导出工具的 Python 环境中安装 `pypdf`（版本见 [requirements.txt](requirements.txt)）。工具会用它核对导出结果能否读出至少一页，指定 `--expected-pages` 时还会核对页数是否相符。只装主题无需这两项。许可见 [NOTICE](NOTICE.md)。
 
 Pillow 只用于生成预览图，导出工具不依赖它。预览工具仍保留；外部 PDF 转换器需要哪些依赖（例如 Markdown），以转换器自身的要求为准。
 
