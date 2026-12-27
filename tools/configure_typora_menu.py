@@ -38,12 +38,16 @@ def configure(profile_path: Path, launcher: Path | None = None) -> bool:
         return False
     backup = profile_path.with_name(profile_path.name + "." + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ") + ".bak")
     shutil.copy2(profile_path, backup)
-    with tempfile.NamedTemporaryFile(dir=profile_path.parent, prefix=".profile.data.", suffix=".tmp", delete=False) as stream:
-        staged = Path(stream.name)
-        stream.write(updated)
-        stream.flush()
-        os.fsync(stream.fileno())
-    os.replace(staged, profile_path)
+    stream = tempfile.NamedTemporaryFile(dir=profile_path.parent, prefix=".profile.data.", suffix=".tmp", delete=False)
+    staged = Path(stream.name)
+    try:
+        with stream:
+            stream.write(updated)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(staged, profile_path)
+    finally:
+        staged.unlink(missing_ok=True)
     return True
 
 

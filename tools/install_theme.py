@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import ExitStack
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -65,51 +66,74 @@ def atomic_copy(source: Path, target: Path) -> None:
         temporary.unlink(missing_ok=True)
 
 
-def backup_existing(target: Path, theme_dir: Path) -> Path:
-    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+def backup_existing(target: Path, theme_dir: Path, timestamp: str) -> Path:
     relative = target.relative_to(theme_dir)
-    backup = theme_dir / "old-themes" / relative.parent / (
-        relative.name + f".{timestamp}.bak"
+    directory = theme_dir / "old-themes" / relative.parent
+    directory.mkdir(parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(
+        dir=directory, prefix=f"{relative.name}.{timestamp}.", suffix=".bak"
     )
-    backup.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(target, backup)
+    os.close(fd)
+    backup = Path(name)
+    try:
+        shutil.copy2(target, backup)
+    except OSError:
+        backup.unlink(missing_ok=True)
+        raise
     return backup
 
 
-def install(theme_dir: Path) -> dict[str, object]:
-    theme_dir = theme_dir.expanduser().resolve()
-    theme_dir.mkdir(parents=True, exist_ok=True)
+def restore_replaced(
+    target: Path, backup: Path | None, previous_hash: str | None, item: dict[str, object]
+) -> None:
+    if not target.is_file() or sha256_file(target) != item["source_sha256"]:
+        return
+    if backup is None:
+        target.unlink()
+    else:
+        atomic_copy(backup, target)
+    item.update(changed=False, installed_sha256=previous_hash)
+
+
+def install_files(theme_dir: Path, rollback: ExitStack) -> list[dict[str, object]]:
     files: list[dict[str, object]] = []
+    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     for relative in THEME_FILES:
         source = ROOT / "themes" / relative
         target = theme_dir / relative
         source_hash = sha256_file(source)
         existing_hash = sha256_file(target) if target.is_file() else None
-        backup = None
-        changed = existing_hash != source_hash
-        if changed:
-            if target.is_file():
-                backup = backup_existing(target, theme_dir)
+        item: dict[str, object] = {
+            "relative_path": relative.as_posix(),
+            "changed": existing_hash != source_hash,
+            "source_sha256": source_hash,
+            "backup": None,
+        }
+        if item["changed"]:
+            backup = backup_existing(target, theme_dir, timestamp) if existing_hash else None
+            item["backup"] = str(backup) if backup else None
             atomic_copy(source, target)
-        installed_hash = sha256_file(target)
-        files.append(
-            {
-                "relative_path": relative.as_posix(),
-                "changed": changed,
-                "source_sha256": source_hash,
-                "installed_sha256": installed_hash,
-                "backup": str(backup) if backup else None,
-            }
-        )
+            rollback.callback(restore_replaced, target, backup, existing_hash, item)
+        item["installed_sha256"] = sha256_file(target)
+        files.append(item)
+    return files
+
+
+def install(theme_dir: Path) -> dict[str, object]:
+    theme_dir = theme_dir.expanduser().resolve()
+    theme_dir.mkdir(parents=True, exist_ok=True)
+    with ExitStack() as rollback:
+        files = install_files(theme_dir, rollback)
+        verified = all(item["source_sha256"] == item["installed_sha256"] for item in files)
+        if verified:
+            rollback.pop_all()
     return {
         "schema": "typora-theme-pack.install.v1",
         "action": "install",
         "theme_dir": str(theme_dir),
         "license_state_touched": False,
         "files": files,
-        "verified": all(
-            item["source_sha256"] == item["installed_sha256"] for item in files
-        ),
+        "verified": verified,
     }
 
 
