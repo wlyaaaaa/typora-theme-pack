@@ -179,18 +179,27 @@ def reserve_staged_output_path(output: Path) -> Path:
         return Path(stream.name)
 
 
-def validated_pdf_size(path: Path) -> int:
+def validated_pdf_size(path: Path, expected_pages: int | None = None) -> int:
     """Validate the staged artifact rather than accepting a stale final PDF."""
     if not path.is_file():
         raise PdfOutputValidationError(f"PDF output missing: {path}")
     try:
         size = path.stat().st_size
         with path.open("rb") as stream:
+            # PdfReader can recover an earlier revision from an unfinished update.
+            stream.seek(max(0, size - 1024))
+            if not stream.read().rstrip().endswith(b"%%EOF"):
+                raise PdfOutputValidationError(f"PDF output has an incomplete ending: {path}")
+            stream.seek(0)
             page_count = len(PdfReader(stream).pages)
     except (OSError, PdfReadError) as error:
         raise PdfOutputValidationError(f"Cannot validate PDF output {path}: {error}") from error
     if page_count < 1:
         raise PdfOutputValidationError(f"PDF output has no pages: {path}")
+    if expected_pages is not None and page_count != expected_pages:
+        raise PdfOutputValidationError(
+            f"PDF page count mismatch: expected {expected_pages}, got {page_count}."
+        )
     return size
 
 
@@ -316,7 +325,7 @@ def main() -> int:
             return completed.returncode
 
         try:
-            output_size = validated_pdf_size(staged_output)
+            output_size = validated_pdf_size(staged_output, args.expected_pages)
         except PdfOutputValidationError as error:
             print(error, file=sys.stderr)
             return 1

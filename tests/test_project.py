@@ -294,6 +294,36 @@ class ThemeProjectTest(unittest.TestCase):
             self.assertEqual(output.read_bytes(), old_pdf)
             self.assert_no_staged_outputs(root)
 
+    def test_incomplete_successful_export_cannot_replace_existing_pdf(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "报告.第 1 稿.md"
+            source.write_text("# 本期\n", encoding="utf-8")
+            output = root / "报告.第 1 稿-公司.pdf"
+            old_pdf = write_single_page_pdf(output)
+            converter = root / "converter.py"
+            converter.write_text(
+                "from pathlib import Path\nimport sys\n"
+                "output = Path(sys.argv[sys.argv.index('--output') + 1])\n"
+                "output.write_bytes(Path(__file__).with_suffix('.pdf').read_bytes())\n",
+                encoding="utf-8",
+            )
+            staged = converter.with_suffix(".pdf")
+            page = write_single_page_pdf(staged, width=144)
+            argv = ["export_pdf.py", "--input", str(source), "--mode", "company",
+                    "--converter", str(converter)]
+            for data, extra in (
+                (page, ["--expected-pages", "2"]),
+                (page.rstrip()[:-1], []),
+                (page + b"\n5 0 obj\n<< /Type /Page", []),
+            ):
+                with self.subTest(extra=extra, size=len(data)):
+                    staged.write_bytes(data)
+                    with patch.object(sys, "argv", argv + extra), patch("builtins.print"):
+                        self.assertEqual(self.exporter.main(), 1)
+                    self.assertEqual(output.read_bytes(), old_pdf)
+                    self.assert_no_staged_outputs(root)
+
     def test_successful_converter_atomically_replaces_pdf_without_residue(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
