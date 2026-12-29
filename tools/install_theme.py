@@ -181,8 +181,18 @@ def main() -> int:
     theme_dir = args.theme_dir or default_theme_dir()
     report = install(theme_dir) if args.action == "install" else verify(theme_dir)
     if args.live_output:
-        args.live_output.parent.mkdir(parents=True, exist_ok=True)
-        args.live_output.write_text(json.dumps(live_snapshot(report, args), ensure_ascii=False, indent=2)+"\n", encoding="utf-8")
+        target = args.live_output
+        target.parent.mkdir(parents=True, exist_ok=True)
+        snapshot = live_snapshot(report, args)
+        stream = tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=target.parent,
+                                             prefix=f".{target.name}.", suffix=".tmp", delete=False)
+        try:
+            with stream:
+                json.dump(snapshot, stream, ensure_ascii=False, indent=2)
+                stream.write("\n")
+            os.replace(stream.name, target)
+        finally:
+            Path(stream.name).unlink(missing_ok=True)
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0 if report["verified"] else 1
 

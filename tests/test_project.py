@@ -3,6 +3,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -41,7 +42,7 @@ class ThemeProjectTest(unittest.TestCase):
         cls.installer = load_module("install_theme", TOOLS / "install_theme.py")
         cls.menu = load_module("configure_typora_menu", TOOLS / "configure_typora_menu.py")
 
-    def test_menu_refresh_uses_registered_python_launcher_and_keeps_other_settings(self):
+    def test_menu_refresh_uses_python_launcher_and_keeps_other_settings(self):
         with tempfile.TemporaryDirectory() as temporary:
             profile_path = Path(temporary) / "profile.data"
             profile = {
@@ -66,6 +67,66 @@ class ThemeProjectTest(unittest.TestCase):
                 self.assertFalse(updated[f"export.{key}"]["showOutput"])
             self.assertEqual(len(list(profile_path.parent.glob("profile.data.*.bak"))), 1)
             self.assertFalse(self.menu.configure(profile_path))
+
+    def test_menu_creates_missing_slots_without_overwriting_other_exports(self):
+        other = {"key": "docx", "name": "Word", "type": "docx"}
+        for profile in ({}, {"customExport": []}, {"customExport": [other, {"key": "custom1", "type": "custom"}],
+                                                   "export.custom2": {"showOutput": False}}):
+            with self.subTest(profile=profile), tempfile.TemporaryDirectory() as temporary:
+                path = Path(temporary) / "profile.data"
+                original = json.dumps(profile).encode().hex()
+                path.write_text(original, encoding="ascii")
+                self.assertTrue(self.menu.configure(path))
+                updated = json.loads(bytes.fromhex(path.read_text("ascii")))
+                rows = updated["customExport"]
+                if profile.get("customExport"):
+                    self.assertEqual(rows[0], other)
+                    self.assertFalse(updated["export.custom2"]["showOutput"])
+                for key, (name, mode) in self.menu.ENTRIES.items():
+                    self.assertEqual([r for r in rows if r["key"] == key], [dict(key=key, name=name, type="custom")])
+                    self.assertIn(f"-Mode {mode}", updated[f"export.{key}"]["command"])
+                self.assertFalse(self.menu.configure(path))
+                self.assertEqual([p.read_text("ascii") for p in path.parent.glob("*.bak")], [original])
+
+    @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required for the Typora launcher")
+    def test_launcher_resolves_python_without_a_machine_registry(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            tools = root / "tools"
+            tools.mkdir()
+            launcher = Path(shutil.copy(TOOLS / "typora_export_launcher.ps1", tools))
+            (tools / "export_pdf.py").write_text("import sys; print('export', *sys.argv[1:])", encoding="utf-8")
+            config = root / ".typora-theme-pack.local.json"
+            env = dict(os.environ, PATH=str(root), TYPORA_THEME_PACK_PYTHON="")
+            command = [shutil.which("pwsh"), "-NoProfile", "-File", str(launcher),
+                       "-InputPath", "input file.md", "-Mode", "company"]
+
+            def run():
+                return subprocess.run(command, env=env, capture_output=True, text=True, check=True).stdout.strip()
+
+            for name in ("python", "py"):
+                stub = root / (name + ".cmd" if os.name == "nt" else name)
+                stub.write_text(f"@echo {name} %*" if os.name == "nt" else f'#!/bin/sh\necho {name} "$@"\n')
+                stub.chmod(0o755)
+                self.assertTrue(run().startswith("py -3 -B" if name == "py" else "python -B"))
+            config.write_text(json.dumps({"python": sys.executable}), encoding="utf-8")
+            env["TYPORA_THEME_PACK_PYTHON"] = str(root / "missing")
+            self.assertEqual(run(), "export --input input file.md --mode company")
+            env["TYPORA_THEME_PACK_PYTHON"] = str(stub)
+            self.assertTrue(run().startswith("py -B"))
+
+    def test_live_output_replacement_failure_preserves_previous_snapshot(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            target = root / "live.json"
+            target.write_bytes(b'{"old":true}')
+            argv = ["install_theme.py", "verify", "--theme-dir", str(root), "--live-output", str(target),
+                    "--profile-data", "profile.data", "--host-python-registry", "python.json"]
+            with patch.object(sys, "argv", argv), patch.object(self.installer, "live_snapshot", return_value={"new": True}), \
+                    patch.object(os, "replace", side_effect=PermissionError), self.assertRaises(PermissionError):
+                self.installer.main()
+            self.assertEqual(target.read_bytes(), b'{"old":true}')
+            self.assertEqual(list(root.iterdir()), [target])
 
     def assert_no_staged_outputs(self, root: Path):
         self.assertEqual(

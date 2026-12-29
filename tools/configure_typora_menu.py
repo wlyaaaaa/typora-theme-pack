@@ -24,15 +24,21 @@ def configure(profile_path: Path, launcher: Path | None = None) -> bool:
         profile = json.loads(bytes.fromhex(original.decode("ascii")).decode("utf-8"))
     except (UnicodeError, ValueError) as error:
         raise ValueError("Typora profile.data is not hex-encoded JSON") from error
-    if not isinstance(profile, dict) or not isinstance(profile.get("customExport"), list):
-        raise ValueError("Typora export menu structure is missing")
-    menu = {entry.get("key"): entry for entry in profile["customExport"] if isinstance(entry, dict)}
+    if not isinstance(profile, dict) or not isinstance(profile.setdefault("customExport", []), list):
+        raise ValueError("Invalid Typora export menu structure")
+    entries = profile["customExport"]
+    menu = {entry.get("key"): entry for entry in entries if isinstance(entry, dict)}
     for key, (label, mode) in ENTRIES.items():
-        if key not in menu or not isinstance(profile.get(f"export.{key}"), dict):
-            raise ValueError(f"Typora export slot missing: {key}")
-        menu[key]["name"] = label
+        entry = menu.get(key)
+        if entry is None:
+            entry = {"key": key}
+            entries.append(entry)
+        settings = profile.setdefault(f"export.{key}", {})
+        if entry.get("type", "custom") != "custom" or not isinstance(settings, dict):
+            raise ValueError(f"Invalid Typora export slot: {key}")
+        entry.update(name=label, type="custom")
         command = f'pwsh -NoProfile -ExecutionPolicy Bypass -File "{launcher}" -InputPath "${{currentPath}}" -Mode {mode}'
-        profile[f"export.{key}"]["command"] = command
+        settings["command"] = command
     updated = json.dumps(profile, ensure_ascii=False, separators=(",", ":")).encode("utf-8").hex().encode("ascii")
     if updated == original:
         return False
