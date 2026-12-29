@@ -214,23 +214,73 @@ def source_size(tracked=None):
 def live_snapshot(report, args):
     """Existing verifier's on-demand result; never exports settings or private documents."""
     from configure_typora_menu import ENTRIES
+    from export_pdf import ConverterConfigurationError, read_local_converter
     root = args.installation_root.resolve()
-    profile = json.loads(bytes.fromhex(args.profile_data.read_text("ascii")).decode("utf-8"))
-    python = json.loads(args.host_python_registry.read_text("utf-8-sig"))["executable"]
-    converter = json.loads((root / ".typora-theme-pack.local.json").read_text("utf-8-sig"))["converter"]
+    config_path = root / ".typora-theme-pack.local.json"
+    config_invalid = False
+    converter: Path | None = None
+    try:
+        raw_converter = read_local_converter(config_path)
+    except ConverterConfigurationError:
+        config_invalid = True
+        raw_converter = None
+    if raw_converter:
+        candidate = Path(raw_converter).expanduser()
+        if not candidate.is_absolute():
+            candidate = config_path.parent / candidate
+        converter = candidate.resolve()
+
+    profile: dict | None = None
+    profile_invalid = False
+    try:
+        loaded_profile = json.loads(bytes.fromhex(args.profile_data.read_text("ascii")).decode("utf-8"))
+        if isinstance(loaded_profile, dict):
+            profile = loaded_profile
+        else:
+            profile_invalid = True
+    except (OSError, UnicodeError, ValueError, json.JSONDecodeError):
+        profile_invalid = True
+
+    python_path: Path | None = None
+    try:
+        loaded_py = json.loads(args.host_python_registry.read_text("utf-8-sig"))
+        if isinstance(loaded_py, dict) and isinstance(loaded_py.get("executable"), str) and loaded_py["executable"].strip():
+            python_path = Path(loaded_py["executable"].strip())
+    except (OSError, UnicodeError, ValueError, json.JSONDecodeError):
+        python_path = None
+
     launcher = root / "tools/typora_export_launcher.ps1"
-    ready = all(Path(p).is_file() for p in (python, converter, launcher, root / "tools/export_pdf.py"))
-    menus = {row["key"]: row for row in profile["customExport"]}
-    connected = [label for key, (label, mode) in ENTRIES.items() if ready and menus.get(key, {}).get("name") == label
-        and profile.get(f"export.{key}", {}).get("command") == f'pwsh -NoProfile -ExecutionPolicy Bypass -File "{launcher}" -InputPath "${{currentPath}}" -Mode {mode}']
+    ready = (
+        not config_invalid
+        and python_path is not None
+        and converter is not None
+        and all(p.is_file() for p in (python_path, converter, launcher, root / "tools/export_pdf.py"))
+    )
+
+    connected: list[str] = []
+    menus_invalid = config_invalid or profile_invalid
+    if not menus_invalid and profile is not None:
+        raw_custom = profile.get("customExport")
+        if raw_custom is None:
+            raw_custom = []
+        if not isinstance(raw_custom, list) or any(not isinstance(row, dict) or not isinstance(row.get("key"), str) for row in raw_custom):
+            menus_invalid = True
+        else:
+            menus = {row["key"]: row for row in raw_custom}
+            connected = [label for key, (label, mode) in ENTRIES.items() if ready and menus.get(key, {}).get("name") == label
+                and isinstance(profile.get(f"export.{key}"), dict)
+                and profile.get(f"export.{key}", {}).get("command") == f'pwsh -NoProfile -ExecutionPolicy Bypass -File "{launcher}" -InputPath "${{currentPath}}" -Mode {mode}']
     tracked = tracked_files()
     products = [p for p in tracked if p.parts[0] in {"exports", "previews"} and p.suffix in {".pdf", ".png"}]
     at = datetime.now(timezone.utc).isoformat()
     files = report["files"]
+    theme_raw = profile.get("theme") if isinstance(profile, dict) else None
+    theme_name = "未取得" if profile_invalid else ("Verdant Mint" if theme_raw == "verdant-mint.css" else theme_raw)
     return dict(v=1, at=at, scope="Current installed theme and configured menus; export was not run",
-        metrics=dict(theme="Verdant Mint" if profile.get("theme") == "verdant-mint.css" else profile.get("theme"),
+        metrics=dict(theme=theme_name,
             theme_files=f'{sum(p["matches"] for p in files)}/2（缺 {sum(not p["exists"] for p in files)}、被改 {sum(p["exists"] and not p["matches"] for p in files)}）',
-            menus=f"{len(connected)}/3", menu_list=[dict(label=label, text=label, state_text="已接好") for label in connected],
+            menus="未取得" if menus_invalid else f"{len(connected)}/3",
+            menu_list=[] if menus_invalid else [dict(label=label, text=label, state_text="已接好") for label in connected],
             pdfs=sum(p.suffix == ".pdf" for p in products), previews=sum(p.suffix == ".png" for p in products),
             samples_changed=git("log", "-1", "--format=%cI", "--", "exports/*.pdf").strip()),
         size=dict(at=at, **source_size(tracked)),

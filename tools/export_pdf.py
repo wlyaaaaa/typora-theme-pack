@@ -127,6 +127,15 @@ def save_local_converter(
         "schema": LOCAL_CONFIG_SCHEMA,
         "converter": str(converter),
     }
+    if config_path.is_file():
+        try:
+            existing = json.loads(config_path.read_text(encoding="utf-8-sig"))
+        except (OSError, UnicodeError, json.JSONDecodeError):
+            existing = None
+        if isinstance(existing, dict) and isinstance(existing.get("python"), str):
+            existing_python = nonblank(existing.get("python"))
+            if existing_python is not None:
+                payload["python"] = existing_python
     config_path.parent.mkdir(parents=True, exist_ok=True)
     temporary_path: Path | None = None
     try:

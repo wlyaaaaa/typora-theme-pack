@@ -542,6 +542,59 @@ class ThemeProjectTest(unittest.TestCase):
             self.assertTrue((theme_dir / "verdant-mint.css").is_file())
             self.assertTrue((theme_dir / "verdant" / "base.css").is_file())
 
+    def test_save_local_converter_preserves_existing_python_field(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_text:
+            temp = Path(temp_text)
+            converter = temp / "conv.py"
+            converter.write_text("# dummy\n", encoding="utf-8")
+            config_path = temp / ".typora-theme-pack.local.json"
+            config_path.write_text(
+                json.dumps(
+                    {
+                        "schema": "typora-theme-pack.local-converter.v1",
+                        "converter": str(converter),
+                        "python": "E:/Tools/python/python.exe",
+                    }
+                ),
+                encoding="utf-8",
+            )
+            self.exporter.save_local_converter(str(converter), config_path=config_path)
+            saved = json.loads(config_path.read_text(encoding="utf-8"))
+            self.assertEqual(saved["converter"], str(converter.resolve()))
+            self.assertEqual(saved["python"], "E:/Tools/python/python.exe")
+
+    def test_live_snapshot_validates_config_schema_and_empty_profile(self) -> None:
+        from argparse import Namespace
+        with tempfile.TemporaryDirectory() as temp_text:
+            temp = Path(temp_text)
+            install_root = temp / "install"
+            (install_root / "tools").mkdir(parents=True)
+            (install_root / "tools" / "typora_export_launcher.ps1").write_text("# ok\n", encoding="utf-8")
+            (install_root / "tools" / "export_pdf.py").write_text("# ok\n", encoding="utf-8")
+            conv = temp / "conv.py"
+            conv.write_text("# ok\n", encoding="utf-8")
+            py_exe = temp / "python.exe"
+            py_exe.write_text("exe", encoding="utf-8")
+            py_reg = temp / "python.json"
+            py_reg.write_text(json.dumps({"executable": str(py_exe)}), encoding="utf-8")
+            profile_path = temp / "profile.data"
+            profile_path.write_text(json.dumps({}).encode("utf-8").hex(), encoding="ascii")
+            # Missing schema in local config -> menus must report 未取得
+            cfg = install_root / ".typora-theme-pack.local.json"
+            cfg.write_text(json.dumps({"converter": str(conv)}), encoding="utf-8")
+            args = Namespace(installation_root=install_root, profile_data=profile_path, host_python_registry=py_reg)
+            snap_bad = self.installer.live_snapshot({"files": []}, args)
+            self.assertEqual(snap_bad["metrics"]["menus"], "未取得")
+            self.assertEqual(snap_bad["metrics"]["menu_list"], [])
+            # Valid schema + empty profile {} -> menus must report 0/3 without KeyError
+            cfg.write_text(
+                json.dumps({"schema": self.exporter.LOCAL_CONFIG_SCHEMA, "converter": str(conv)}),
+                encoding="utf-8",
+            )
+            snap_empty = self.installer.live_snapshot({"files": []}, args)
+            self.assertEqual(snap_empty["metrics"]["menus"], "0/3")
+            self.assertEqual(snap_empty["metrics"]["menu_list"], [])
+
 
 if __name__ == "__main__":
     unittest.main()
